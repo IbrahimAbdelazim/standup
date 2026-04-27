@@ -361,7 +361,12 @@ function EntryRow({
 const TOAST_DURATION_MS = 2000;
 
 function computeCounts(entries: Entry[]) {
-  const counts = { done: 0, progress: 0, blocked: 0 };
+  const counts: Record<TypeKey, number> = {
+    done: 0,
+    progress: 0,
+    blocked: 0,
+    note: 0,
+  };
   entries.forEach((e) => {
     if (counts[e.type] !== undefined) {
       counts[e.type]++;
