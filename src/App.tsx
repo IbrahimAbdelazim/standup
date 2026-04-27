@@ -55,6 +55,38 @@ interface Entry {
   type: TypeKey;
   text: string;
   time: string;
+  date: string; // "YYYY-MM-DD"
+}
+
+function todayStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function yesterdayStr(): string {
+  const d = new Date(Date.now() - 86_400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function dateLabel(dateStr: string): string {
+  const t = todayStr();
+  const y = yesterdayStr();
+  if (dateStr === t) return "Today";
+  if (dateStr === y) return "Yesterday";
+  const [yr, mo, da] = dateStr.split("-").map(Number);
+  return new Date(yr, mo - 1, da).toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function groupByDate(entries: Entry[]): Record<string, Entry[]> {
+  const map: Record<string, Entry[]> = {};
+  for (const e of entries) {
+    (map[e.date] ??= []).push(e);
+  }
+  return map;
 }
 
 const CheckIcon = () => (
@@ -122,6 +154,20 @@ const XIcon = () => (
     strokeWidth="1.5"
   >
     <path d="M4 4l8 8M12 4l-8 8" />
+  </svg>
+);
+const CalendarIcon = () => (
+  <svg
+    width="11"
+    height="11"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+  >
+    <rect x="2" y="3" width="12" height="11" rx="2" />
+    <path d="M5 1v3M11 1v3M2 7h12" />
   </svg>
 );
 
@@ -279,14 +325,96 @@ function StatusMenu({
   );
 }
 
+function DateBadge({
+  date,
+  onChangeDate,
+  dark,
+}: {
+  date: string;
+  onChangeDate: (d: string) => void;
+  dark: boolean;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const isToday = date === todayStr();
+  const isYesterday = date === yesterdayStr();
+  const accent = isToday
+    ? dark
+      ? "rgba(255,255,255,0.1)"
+      : "rgba(0,0,0,0.07)"
+    : isYesterday
+      ? dark
+        ? "#2a2010"
+        : "#FEF3C7"
+      : dark
+        ? "rgba(255,255,255,0.06)"
+        : "rgba(0,0,0,0.04)";
+  const textColor = isYesterday
+    ? dark
+      ? "#FAC775"
+      : "#92400E"
+    : dark
+      ? "rgba(255,255,255,0.45)"
+      : "rgba(0,0,0,0.4)";
+
+  return (
+    <div style={{ position: "relative", flexShrink: 0 }}>
+      <button
+        title="Change day"
+        onClick={() => {
+          inputRef.current?.showPicker?.();
+          inputRef.current?.click();
+        }}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+          fontSize: 11,
+          fontWeight: 500,
+          padding: "3px 7px",
+          borderRadius: 6,
+          border: "none",
+          cursor: "pointer",
+          background: accent,
+          color: textColor,
+          fontFamily: "inherit",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <CalendarIcon />
+        {dateLabel(date)}
+      </button>
+      <input
+        ref={inputRef}
+        type="date"
+        defaultValue={date}
+        max={todayStr()}
+        onChange={(e) => {
+          if (e.target.value) onChangeDate(e.target.value);
+        }}
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          opacity: 0,
+          pointerEvents: "none",
+          width: 1,
+          height: 1,
+        }}
+      />
+    </div>
+  );
+}
+
 function EntryRow({
   entry,
   onChangeType,
+  onChangeDate,
   onRemove,
   dark,
 }: {
   entry: Entry;
   onChangeType: (t: TypeKey) => void;
+  onChangeDate: (d: string) => void;
   onRemove: () => void;
   dark: boolean;
 }) {
@@ -296,8 +424,8 @@ function EntryRow({
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 12,
-        padding: "12px 16px",
+        gap: 10,
+        padding: "11px 14px",
         borderBottom: `0.5px solid ${dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)"}`,
       }}
       className="entry-row"
@@ -330,10 +458,11 @@ function EntryRow({
       >
         {entry.text}
       </span>
+      <DateBadge date={entry.date} onChangeDate={onChangeDate} dark={dark} />
       <span
         style={{
           fontSize: 12,
-          color: dark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.35)",
+          color: dark ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.3)",
           whiteSpace: "nowrap",
         }}
       >
@@ -376,39 +505,40 @@ function computeCounts(entries: Entry[]) {
 }
 
 function buildStandupText(entries: Entry[]): string {
-  const s: Record<TypeKey, string[]> = {
-    done: [],
-    progress: [],
-    blocked: [],
-    note: [],
-  };
-  entries.forEach((e) => s[e.type].push(e.text));
+  const grouped = groupByDate(entries);
+  const dates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
   const fmt = (lines: string[]) => lines.map((t) => "  - " + t).join("\n");
-  let o = `Standup — ${new Date().toLocaleDateString()}\n\n`;
-  if (s.done.length) {
-    o += `Done\n${fmt(s.done)}\n\n`;
+  let out = "";
+  for (const date of dates) {
+    const s: Record<TypeKey, string[]> = {
+      done: [],
+      progress: [],
+      blocked: [],
+      note: [],
+    };
+    grouped[date].forEach((e) => s[e.type].push(e.text));
+    out += `── ${dateLabel(date)} (${date}) ──\n\n`;
+    if (s.done.length) out += `Done\n${fmt(s.done)}\n\n`;
+    if (s.progress.length) out += `In progress\n${fmt(s.progress)}\n\n`;
+    if (s.blocked.length) out += `Blockers\n${fmt(s.blocked)}\n\n`;
+    if (s.note.length) out += `Notes\n${fmt(s.note)}\n\n`;
   }
-  if (s.progress.length) {
-    o += `In progress\n${fmt(s.progress)}\n\n`;
-  }
-  if (s.blocked.length) {
-    o += `Blockers\n${fmt(s.blocked)}\n\n`;
-  }
-  if (s.note.length) {
-    o += `Notes\n${fmt(s.note)}\n`;
-  }
-  return o.trim();
+  return out.trim();
 }
 
 export default function StandupTracker() {
   const dark = useDark();
-  const [entries, setEntries] = useLocalStorage<Entry[]>("standup_app_v1", []);
+  const [entries, setEntries] = useLocalStorage<Entry[]>("standup_app_v2", []);
   const [text, setText] = useState("");
   const [type, setType] = useState<TypeKey>("done");
+  const [addDate, setAddDate] = useState(todayStr);
+  const [showCustomDate, setShowCustomDate] = useState(false);
   const [toast, setToast] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const counts = computeCounts(entries);
+  const today_ = todayStr();
+  const yesterday_ = yesterdayStr();
+  const todayCounts = computeCounts(entries.filter((e) => e.date === today_));
 
   function add() {
     const t = text.trim();
@@ -424,6 +554,7 @@ export default function StandupTracker() {
           hour: "2-digit",
           minute: "2-digit",
         }),
+        date: addDate,
         id: Date.now(),
       },
     ]);
@@ -433,6 +564,10 @@ export default function StandupTracker() {
 
   function changeType(id: number, newType: TypeKey) {
     setEntries(entries.map((e) => (e.id === id ? { ...e, type: newType } : e)));
+  }
+
+  function changeDate(id: number, newDate: string) {
+    setEntries(entries.map((e) => (e.id === id ? { ...e, date: newDate } : e)));
   }
 
   function remove(id: number) {
@@ -481,6 +616,10 @@ export default function StandupTracker() {
         .entry-row:first-child { border-radius: 12px 12px 0 0; }
         .entry-row:last-child { border-bottom: none !important; border-radius: 0 0 12px 12px; }
         input::placeholder { color: ${textTertiary}; }
+        input[type="date"]::-webkit-calendar-picker-indicator {
+          filter: ${dark ? "invert(1) opacity(0.4)" : "opacity(0.4)"};
+          cursor: pointer;
+        }
       `}</style>
 
       <div style={{ maxWidth: 620, margin: "0 auto" }}>
@@ -505,11 +644,13 @@ export default function StandupTracker() {
             marginBottom: "1.5rem",
           }}
         >
-          {[
-            ["Done", counts.done],
-            ["In progress", counts.progress],
-            ["Blockers", counts.blocked],
-          ].map(([label, count]) => (
+          {(
+            [
+              ["Done", todayCounts.done],
+              ["In progress", todayCounts.progress],
+              ["Blockers", todayCounts.blocked],
+            ] as [string, number][]
+          ).map(([label, count]) => (
             <div
               key={label}
               style={{
@@ -535,6 +676,7 @@ export default function StandupTracker() {
             gap: 8,
             marginBottom: "1.5rem",
             alignItems: "center",
+            flexWrap: "wrap",
           }}
         >
           <input
@@ -549,6 +691,7 @@ export default function StandupTracker() {
             placeholder="What did you work on?"
             style={{
               flex: 1,
+              minWidth: 160,
               height: 38,
               padding: "0 12px",
               fontSize: 14,
@@ -560,6 +703,64 @@ export default function StandupTracker() {
               fontFamily: "inherit",
             }}
           />
+          <select
+            value={
+              addDate === today_
+                ? "today"
+                : addDate === yesterday_
+                  ? "yesterday"
+                  : "custom"
+            }
+            onChange={(e) => {
+              if (e.target.value === "today") {
+                setAddDate(today_);
+                setShowCustomDate(false);
+              } else if (e.target.value === "yesterday") {
+                setAddDate(yesterday_);
+                setShowCustomDate(false);
+              } else {
+                setShowCustomDate(true);
+              }
+            }}
+            style={{
+              height: 38,
+              padding: "0 10px",
+              fontSize: 13,
+              background: cardBg,
+              color: textPrimary,
+              border: `0.5px solid ${border}`,
+              borderRadius: 8,
+              fontFamily: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            <option value="today">Today</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="custom">Pick date…</option>
+          </select>
+          {showCustomDate && (
+            <input
+              type="date"
+              value={
+                addDate === today_ || addDate === yesterday_ ? today_ : addDate
+              }
+              max={today_}
+              onChange={(e) => {
+                if (e.target.value) setAddDate(e.target.value);
+              }}
+              style={{
+                height: 38,
+                padding: "0 10px",
+                fontSize: 13,
+                background: cardBg,
+                color: textPrimary,
+                border: `0.5px solid ${border}`,
+                borderRadius: 8,
+                fontFamily: "inherit",
+                cursor: "pointer",
+              }}
+            />
+          )}
           <select
             value={type}
             onChange={(e) => setType(e.target.value as TypeKey)}
@@ -611,22 +812,71 @@ export default function StandupTracker() {
             No entries yet — log your first task above
           </div>
         ) : (
-          <div
-            style={{
-              background: cardBg,
-              border: `0.5px solid ${border}`,
-              borderRadius: 12,
-            }}
-          >
-            {entries.map((e) => (
-              <EntryRow
-                key={e.id}
-                entry={e}
-                onChangeType={(t) => changeType(e.id, t)}
-                onRemove={() => remove(e.id)}
-                dark={dark}
-              />
-            ))}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {Object.keys(groupByDate(entries))
+              .sort((a, b) => b.localeCompare(a))
+              .map((date) => {
+                const group = groupByDate(entries)[date];
+                return (
+                  <div key={date}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 10,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 600,
+                          letterSpacing: "0.03em",
+                          color:
+                            date === today_
+                              ? dark
+                                ? "#e8e8e8"
+                                : "#1a1a1a"
+                              : date === yesterday_
+                                ? dark
+                                  ? "#FAC775"
+                                  : "#92400E"
+                                : textSecondary,
+                        }}
+                      >
+                        {dateLabel(date)}
+                      </span>
+                      <span style={{ fontSize: 11, color: textTertiary }}>
+                        {date}
+                      </span>
+                      <div
+                        style={{ flex: 1, height: "0.5px", background: border }}
+                      />
+                      <span style={{ fontSize: 11, color: textTertiary }}>
+                        {group.length} {group.length === 1 ? "item" : "items"}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        background: cardBg,
+                        border: `0.5px solid ${border}`,
+                        borderRadius: 12,
+                      }}
+                    >
+                      {group.map((e) => (
+                        <EntryRow
+                          key={e.id}
+                          entry={e}
+                          onChangeType={(t) => changeType(e.id, t)}
+                          onChangeDate={(d) => changeDate(e.id, d)}
+                          onRemove={() => remove(e.id)}
+                          dark={dark}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         )}
 
