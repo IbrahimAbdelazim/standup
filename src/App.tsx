@@ -1,323 +1,176 @@
 import React, { useState, useEffect, useRef } from "react";
+import {
+  Check,
+  ArrowRight,
+  AlertTriangle,
+  Circle,
+  ChevronDown,
+  X,
+  Calendar,
+  Plus,
+  Copy,
+  Trash2,
+  Briefcase,
+  GitPullRequest,
+  BookOpen,
+  Star,
+  Timer,
+  Play,
+  Square,
+  RotateCcw,
+  Sun,
+  Moon,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 
-const TYPES = {
+// ─── Types & Config ───────────────────────────────────────────────────────────
+
+const STATUS_CONFIG = {
   done: {
     label: "Done",
-    bg: "#E1F5EE",
-    color: "#085041",
-    dot: "#0F6E56",
-    darkBg: "#085041",
-    darkColor: "#9FE1CB",
-    darkDot: "#5DCAA5",
+    Icon: Check,
+    bg: "var(--color-status-done-bg)",
+    color: "var(--color-status-done-text)",
+    dot: "var(--color-status-done-dot)",
   },
   progress: {
     label: "In progress",
-    bg: "#E6F1FB",
-    color: "#0C447C",
-    dot: "#185FA5",
-    darkBg: "#0C447C",
-    darkColor: "#B5D4F4",
-    darkDot: "#85B7EB",
+    Icon: ArrowRight,
+    bg: "var(--color-status-progress-bg)",
+    color: "var(--color-status-progress-text)",
+    dot: "var(--color-status-progress-dot)",
   },
   blocked: {
     label: "Blocked",
-    bg: "#FAEEDA",
-    color: "#633806",
-    dot: "#854F0B",
-    darkBg: "#633806",
-    darkColor: "#FAC775",
-    darkDot: "#EF9F27",
+    Icon: AlertTriangle,
+    bg: "var(--color-status-blocked-bg)",
+    color: "var(--color-status-blocked-text)",
+    dot: "var(--color-status-blocked-dot)",
   },
   note: {
     label: "Note",
-    bg: "#F1EFE8",
-    color: "#444441",
-    dot: "#5F5E5A",
-    darkBg: "#444441",
-    darkColor: "#D3D1C7",
-    darkDot: "#B4B2A9",
+    Icon: Circle,
+    bg: "var(--color-status-note-bg)",
+    color: "var(--color-status-note-text)",
+    dot: "var(--color-status-note-dot)",
   },
-};
+} as const;
 
-const TYPE_KEYS = Object.keys(TYPES) as TypeKey[];
+type TypeKey = keyof typeof STATUS_CONFIG;
 
-type TypeKey = keyof typeof TYPES;
+const CATEGORIES = [
+  { key: "work" as const, label: "Work Assignments", Icon: Briefcase, color: "#3B82F6" },
+  { key: "reviews" as const, label: "Reviews", Icon: GitPullRequest, color: "#F59E0B" },
+  { key: "study" as const, label: "Study", Icon: BookOpen, color: "#10B981" },
+  { key: "senior" as const, label: "Senior Work", Icon: Star, color: "#8B5CF6" },
+] as const;
 
-const BORDER_ALPHA_LIGHT = "rgba(0,0,0,0.15)";
-const BORDER_ALPHA_DARK = "rgba(255,255,255,0.15)";
-
-function subtleBorder(dark: boolean) {
-  return `0.5px solid ${dark ? BORDER_ALPHA_DARK : BORDER_ALPHA_LIGHT}`;
-}
+type CategoryKey = typeof CATEGORIES[number]["key"];
 
 interface Entry {
   id: number;
   type: TypeKey;
   text: string;
   time: string;
-  date: string; // "YYYY-MM-DD"
+  date: string;
+  category: CategoryKey;
 }
 
-function todayStr(): string {
+// ─── Date helpers ─────────────────────────────────────────────────────────────
+
+function todayStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-
-function yesterdayStr(): string {
+function yesterdayStr() {
   const d = new Date(Date.now() - 86_400_000);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-
-function dateLabel(dateStr: string): string {
-  const t = todayStr();
-  const y = yesterdayStr();
-  if (dateStr === t) return "Today";
-  if (dateStr === y) return "Yesterday";
-  const [yr, mo, da] = dateStr.split("-").map(Number);
+function dateLabel(s: string) {
+  const t = todayStr(), y = yesterdayStr();
+  if (s === t) return "Today";
+  if (s === y) return "Yesterday";
+  const [yr, mo, da] = s.split("-").map(Number);
   return new Date(yr, mo - 1, da).toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
+    weekday: "short", month: "short", day: "numeric",
   });
 }
 
-function groupByDate(entries: Entry[]): Record<string, Entry[]> {
-  const map: Record<string, Entry[]> = {};
-  for (const e of entries) {
-    (map[e.date] ??= []).push(e);
-  }
-  return map;
-}
+// ─── Hooks ────────────────────────────────────────────────────────────────────
 
-const CheckIcon = () => (
-  <svg
-    width="12"
-    height="12"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.5"
-  >
-    <path d="M3 8.5l3.5 3.5 6.5-7" />
-  </svg>
-);
-const ArrowIcon = () => (
-  <svg
-    width="12"
-    height="12"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.5"
-  >
-    <path d="M3 8h7m-2.5-3L10 8l-2.5 3" />
-  </svg>
-);
-const AlertIcon = () => (
-  <svg
-    width="12"
-    height="12"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.5"
-  >
-    <path d="M8 4v5m0 2.5v.5" />
-  </svg>
-);
-const DotIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 16 16">
-    <circle cx="8" cy="8" r="2" fill="currentColor" />
-  </svg>
-);
-const ChevronDown = () => (
-  <svg
-    width="10"
-    height="10"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M4 6l4 4 4-4" />
-  </svg>
-);
-const XIcon = () => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-  >
-    <path d="M4 4l8 8M12 4l-8 8" />
-  </svg>
-);
-const CalendarIcon = () => (
-  <svg
-    width="11"
-    height="11"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-  >
-    <rect x="2" y="3" width="12" height="11" rx="2" />
-    <path d="M5 1v3M11 1v3M2 7h12" />
-  </svg>
-);
-
-const STATUS_ICONS = {
-  done: CheckIcon,
-  progress: ArrowIcon,
-  blocked: AlertIcon,
-  note: DotIcon,
-};
-
-function useLocalStorage<T>(
-  key: string,
-  init: T,
-): [T, React.Dispatch<React.SetStateAction<T>>] {
-  const [val, setVal] = useState(() => {
+function useLocalStorage<T>(key: string, init: T): [T, React.Dispatch<React.SetStateAction<T>>] {
+  const [val, setVal] = useState<T>(() => {
     try {
       const s = localStorage.getItem(key);
-      return s ? JSON.parse(s) : init;
-    } catch {
-      return init;
-    }
+      return s ? (JSON.parse(s) as T) : init;
+    } catch { return init; }
   });
   useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(val));
-    } catch {
-      // ignore localStorage write errors
-    }
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch { }
   }, [key, val]);
   return [val, setVal];
 }
 
-function useDark() {
-  const [dark, setDark] = useState(
-    () => window.matchMedia("(prefers-color-scheme:dark)").matches,
-  );
-  useEffect(() => {
-    const m = window.matchMedia("(prefers-color-scheme:dark)");
-    const h = (e: MediaQueryListEvent) => setDark(e.matches);
-    m.addEventListener("change", h);
-    return () => m.removeEventListener("change", h);
-  }, []);
-  return dark;
-}
+// ─── Shared style tokens ──────────────────────────────────────────────────────
 
-function StatusPill({
-  type,
-  onClick,
-  dark,
-}: {
-  type: TypeKey;
-  onClick: () => void;
-  dark: boolean;
-}) {
-  const m = TYPES[type];
-  const Icon = STATUS_ICONS[type];
+const FIELD =
+  "h-8 rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] px-2.5 text-[12px] text-[var(--color-foreground)] outline-none font-[inherit] focus:ring-1 focus:ring-[var(--color-border)]";
+
+// ─── StatusPill ───────────────────────────────────────────────────────────────
+
+function StatusPill({ type, onClick }: { type: TypeKey; onClick: () => void }) {
+  const cfg = STATUS_CONFIG[type];
   return (
     <button
       onClick={onClick}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 4,
-        fontSize: 12,
-        fontWeight: 500,
-        padding: "4px 10px",
-        borderRadius: 20,
-        border: "none",
-        cursor: "pointer",
-        background: dark ? m.darkBg : m.bg,
-        color: dark ? m.darkColor : m.color,
-        fontFamily: "inherit",
-      }}
+      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium cursor-pointer border-none hover:opacity-80 transition-opacity shrink-0"
+      style={{ background: cfg.bg, color: cfg.color, fontFamily: "inherit" }}
     >
-      <Icon /> {m.label} <ChevronDown />
+      <cfg.Icon size={10} strokeWidth={2.5} />
+      {cfg.label}
+      <ChevronDown size={8} strokeWidth={2.5} />
     </button>
   );
 }
 
-function StatusMenu({
-  current,
-  onChange,
-  onClose,
-  dark,
-}: {
+// ─── StatusMenu ───────────────────────────────────────────────────────────────
+
+function StatusMenu({ current, onChange, onClose }: {
   current: TypeKey;
   onChange: (t: TypeKey) => void;
   onClose: () => void;
-  dark: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const h = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
-      }
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [onClose]);
 
-  const menuBorder = subtleBorder(dark);
   return (
     <div
       ref={ref}
-      style={{
-        position: "absolute",
-        top: "calc(100% + 4px)",
-        left: 0,
-        zIndex: 10,
-        background: dark ? "#1a1a1a" : "#fff",
-        border: menuBorder,
-        borderRadius: 8,
-        padding: 4,
-        minWidth: 148,
-      }}
+      className="absolute top-full mt-1 left-0 z-50 min-w-[148px] rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-1 shadow-xl"
     >
-      {TYPE_KEYS.map((k) => {
-        const t = TYPES[k];
-        const activeBg = dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)";
+      {(Object.keys(STATUS_CONFIG) as TypeKey[]).map((k) => {
+        const cfg = STATUS_CONFIG[k];
         return (
           <button
             key={k}
             onClick={() => onChange(k)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "7px 10px",
-              borderRadius: 6,
-              fontSize: 13,
-              color: dark ? "#ddd" : "#222",
-              cursor: "pointer",
-              border: "none",
-              background: current === k ? activeBg : "transparent",
-              width: "100%",
-              textAlign: "left",
-              fontFamily: "inherit",
-            }}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] cursor-pointer border-none text-left transition-colors",
+              current === k ? "bg-[var(--color-muted)]" : "bg-transparent hover:bg-[var(--color-muted)]"
+            )}
+            style={{ color: "var(--color-foreground)", fontFamily: "inherit" }}
           >
             <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: dark ? t.darkDot : t.dot,
-                flexShrink: 0,
-              }}
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ background: cfg.dot }}
             />
-            {t.label}
+            {cfg.label}
           </button>
         );
       })}
@@ -325,62 +178,26 @@ function StatusMenu({
   );
 }
 
-function DateBadge({
-  date,
-  onChangeDate,
-  dark,
-}: {
-  date: string;
-  onChangeDate: (d: string) => void;
-  dark: boolean;
-}) {
+// ─── DateBadge ────────────────────────────────────────────────────────────────
+
+function DateBadge({ date, onChangeDate }: { date: string; onChangeDate: (d: string) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const isToday = date === todayStr();
   const isYesterday = date === yesterdayStr();
-  const accent = isToday
-    ? dark
-      ? "rgba(255,255,255,0.1)"
-      : "rgba(0,0,0,0.07)"
-    : isYesterday
-      ? dark
-        ? "#2a2010"
-        : "#FEF3C7"
-      : dark
-        ? "rgba(255,255,255,0.06)"
-        : "rgba(0,0,0,0.04)";
-  const textColor = isYesterday
-    ? dark
-      ? "#FAC775"
-      : "#92400E"
-    : dark
-      ? "rgba(255,255,255,0.45)"
-      : "rgba(0,0,0,0.4)";
 
   return (
-    <div style={{ position: "relative", flexShrink: 0 }}>
+    <div className="relative shrink-0">
       <button
         title="Change day"
-        onClick={() => {
-          inputRef.current?.showPicker?.();
-          inputRef.current?.click();
-        }}
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 4,
-          fontSize: 11,
-          fontWeight: 500,
-          padding: "3px 7px",
-          borderRadius: 6,
-          border: "none",
-          cursor: "pointer",
-          background: accent,
-          color: textColor,
-          fontFamily: "inherit",
-          whiteSpace: "nowrap",
-        }}
+        onClick={() => { inputRef.current?.showPicker?.(); inputRef.current?.click(); }}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium border-none cursor-pointer transition-colors whitespace-nowrap",
+          isYesterday
+            ? "bg-amber-50 text-amber-700"
+            : "bg-[var(--color-muted)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-border)]"
+        )}
+        style={{ fontFamily: "inherit" }}
       >
-        <CalendarIcon />
+        <Calendar size={9} strokeWidth={2} />
         {dateLabel(date)}
       </button>
       <input
@@ -388,544 +205,514 @@ function DateBadge({
         type="date"
         defaultValue={date}
         max={todayStr()}
-        onChange={(e) => {
-          if (e.target.value) onChangeDate(e.target.value);
-        }}
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          opacity: 0,
-          pointerEvents: "none",
-          width: 1,
-          height: 1,
-        }}
+        onChange={(e) => { if (e.target.value) onChangeDate(e.target.value); }}
+        className="absolute top-0 left-0 opacity-0 pointer-events-none w-px h-px"
       />
     </div>
   );
 }
 
-function EntryRow({
-  entry,
-  onChangeType,
-  onChangeDate,
-  onRemove,
-  dark,
-}: {
+// ─── EntryRow ─────────────────────────────────────────────────────────────────
+
+function EntryRow({ entry, onChangeType, onChangeDate, onRemove }: {
   entry: Entry;
   onChangeType: (t: TypeKey) => void;
   onChangeDate: (d: string) => void;
   onRemove: () => void;
-  dark: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        padding: "11px 14px",
-        borderBottom: `0.5px solid ${dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)"}`,
-      }}
-      className="entry-row"
-    >
-      <div style={{ position: "relative" }}>
-        <StatusPill
-          type={entry.type}
-          onClick={() => setMenuOpen(!menuOpen)}
-          dark={dark}
-        />
+    <div className="entry-row group flex items-center gap-2.5 px-4 py-2.5 border-b border-[var(--color-border)] last:border-b-0">
+      <div className="relative shrink-0">
+        <StatusPill type={entry.type} onClick={() => setMenuOpen(!menuOpen)} />
         {menuOpen && (
           <StatusMenu
             current={entry.type}
-            onChange={(t) => {
-              onChangeType(t);
-              setMenuOpen(false);
-            }}
+            onChange={(t) => { onChangeType(t); setMenuOpen(false); }}
             onClose={() => setMenuOpen(false)}
-            dark={dark}
           />
         )}
       </div>
+
       <span
-        style={{
-          flex: 1,
-          fontSize: 14,
-          color: dark ? "#e0e0e0" : "#222",
-          lineHeight: 1.5,
-        }}
+        className="flex-1 text-[13px] leading-snug"
+        style={{ color: "var(--color-foreground)" }}
       >
         {entry.text}
       </span>
-      <DateBadge date={entry.date} onChangeDate={onChangeDate} dark={dark} />
-      <span
-        style={{
-          fontSize: 12,
-          color: dark ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.3)",
-          whiteSpace: "nowrap",
+
+      <div className="flex items-center gap-2 shrink-0">
+        <DateBadge date={entry.date} onChangeDate={onChangeDate} />
+        <span
+          className="text-[11px] tabular-nums w-10 text-right"
+          style={{ color: "var(--color-muted-foreground)" }}
+        >
+          {entry.time}
+        </span>
+        <button
+          className="rm-btn flex items-center justify-center rounded-md p-1 border-none bg-transparent cursor-pointer transition-colors"
+          style={{ color: "var(--color-muted-foreground)" }}
+          onClick={onRemove}
+          title="Remove"
+        >
+          <X size={12} strokeWidth={1.5} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── AddTaskRow ───────────────────────────────────────────────────────────────
+
+function AddTaskRow({ catLabel, onAdd }: {
+  catLabel: string;
+  onAdd: (text: string, type: TypeKey, date: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [type, setType] = useState<TypeKey>("done");
+  const [addDate, setAddDate] = useState(todayStr);
+  const [showCustomDate, setShowCustomDate] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const today_ = todayStr(), yesterday_ = yesterdayStr();
+
+  function add() {
+    const t = text.trim();
+    if (!t) return;
+    onAdd(t, type, addDate);
+    setText("");
+    inputRef.current?.focus();
+  }
+
+  return (
+    <div
+      className="flex items-center gap-2 px-4 py-2.5 border-t border-dashed border-[var(--color-border)]"
+      style={{ background: "var(--color-muted)" }}
+    >
+      <Plus size={12} strokeWidth={2.5} className="shrink-0" style={{ color: "var(--color-muted-foreground)" }} />
+
+      <input
+        ref={inputRef}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") add(); }}
+        placeholder={`Add task…`}
+        className={cn(FIELD, "flex-1 min-w-0")}
+        aria-label={`Add task to ${catLabel}`}
+      />
+
+      <select
+        value={addDate === today_ ? "today" : addDate === yesterday_ ? "yesterday" : "custom"}
+        onChange={(e) => {
+          if (e.target.value === "today") { setAddDate(today_); setShowCustomDate(false); }
+          else if (e.target.value === "yesterday") { setAddDate(yesterday_); setShowCustomDate(false); }
+          else setShowCustomDate(true);
         }}
+        className={cn(FIELD, "w-[104px] shrink-0 cursor-pointer")}
       >
-        {entry.time}
-      </span>
+        <option value="today">Today</option>
+        <option value="yesterday">Yesterday</option>
+        <option value="custom">Pick date…</option>
+      </select>
+
+      {showCustomDate && (
+        <input
+          type="date"
+          value={addDate === today_ || addDate === yesterday_ ? today_ : addDate}
+          max={today_}
+          onChange={(e) => { if (e.target.value) setAddDate(e.target.value); }}
+          className={cn(FIELD, "w-[130px] shrink-0 cursor-pointer")}
+        />
+      )}
+
+      <select
+        value={type}
+        onChange={(e) => setType(e.target.value as TypeKey)}
+        className={cn(FIELD, "w-[110px] shrink-0 cursor-pointer")}
+      >
+        <option value="done">Done</option>
+        <option value="progress">In progress</option>
+        <option value="blocked">Blocked</option>
+        <option value="note">Note</option>
+      </select>
+
       <button
-        className="rm-btn"
-        onClick={onRemove}
-        title="Remove"
+        onClick={add}
+        className="h-8 rounded-lg px-3.5 text-[12px] font-medium cursor-pointer border border-[var(--color-border)] transition-colors shrink-0"
         style={{
-          background: "none",
-          border: "none",
-          cursor: "pointer",
-          padding: 2,
-          color: dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.25)",
-          display: "flex",
+          background: "var(--color-card)",
+          color: "var(--color-foreground)",
+          fontFamily: "inherit",
         }}
       >
-        <XIcon />
+        Add
       </button>
     </div>
   );
 }
 
-const TOAST_DURATION_MS = 2000;
+// ─── CategoryCard ─────────────────────────────────────────────────────────────
 
-function computeCounts(entries: Entry[]) {
-  const counts: Record<TypeKey, number> = {
-    done: 0,
-    progress: 0,
-    blocked: 0,
-    note: 0,
-  };
-  entries.forEach((e) => {
-    if (counts[e.type] !== undefined) {
-      counts[e.type]++;
-    }
-  });
-  return counts;
+function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAdd }: {
+  cat: typeof CATEGORIES[number];
+  entries: Entry[];
+  onChangeType: (id: number, t: TypeKey) => void;
+  onChangeDate: (id: number, d: string) => void;
+  onRemove: (id: number) => void;
+  onAdd: (text: string, type: TypeKey, date: string) => void;
+}) {
+  return (
+    <div
+      className="overflow-hidden rounded-xl border border-[var(--color-border)]"
+      style={{ background: "var(--color-card)" }}
+    >
+      {/* Header */}
+      <div
+        className="flex items-center gap-2.5 px-4 py-2.5 border-b border-[var(--color-border)]"
+      >
+        <div
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+          style={{ background: cat.color + "18", color: cat.color }}
+        >
+          <cat.Icon size={13} strokeWidth={2} />
+        </div>
+        <span
+          className="text-[13px] font-semibold tracking-tight"
+          style={{ color: "var(--color-foreground)" }}
+        >
+          {cat.label}
+        </span>
+        <div className="flex-1" />
+        {entries.length > 0 && (
+          <span
+            className="rounded-full px-2 py-0.5 text-[11px] font-medium"
+            style={{
+              background: "var(--color-muted)",
+              color: "var(--color-muted-foreground)",
+            }}
+          >
+            {entries.length}
+          </span>
+        )}
+      </div>
+
+      {/* Entries */}
+      {entries.length === 0 ? (
+        <div
+          className="px-4 py-3 text-[13px] italic"
+          style={{ color: "var(--color-muted-foreground)" }}
+        >
+          No tasks yet
+        </div>
+      ) : (
+        <div>
+          {entries.map((e) => (
+            <EntryRow
+              key={e.id}
+              entry={e}
+              onChangeType={(t) => onChangeType(e.id, t)}
+              onChangeDate={(d) => onChangeDate(e.id, d)}
+              onRemove={() => onRemove(e.id)}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Add task */}
+      <AddTaskRow catLabel={cat.label} onAdd={onAdd} />
+    </div>
+  );
 }
 
-function buildStandupText(entries: Entry[]): string {
-  const grouped = groupByDate(entries);
-  const dates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+// ─── Standup text ─────────────────────────────────────────────────────────────
+
+function buildStandupText(entries: Entry[]) {
   const fmt = (lines: string[]) => lines.map((t) => "  - " + t).join("\n");
   let out = "";
-  for (const date of dates) {
-    const s: Record<TypeKey, string[]> = {
-      done: [],
-      progress: [],
-      blocked: [],
-      note: [],
-    };
-    grouped[date].forEach((e) => s[e.type].push(e.text));
-    out += `── ${dateLabel(date)} (${date}) ──\n\n`;
-    if (s.done.length) out += `Done\n${fmt(s.done)}\n\n`;
-    if (s.progress.length) out += `In progress\n${fmt(s.progress)}\n\n`;
-    if (s.blocked.length) out += `Blockers\n${fmt(s.blocked)}\n\n`;
-    if (s.note.length) out += `Notes\n${fmt(s.note)}\n\n`;
+  for (const cat of CATEGORIES) {
+    const ces = entries.filter((e) => e.category === cat.key);
+    if (!ces.length) continue;
+    out += `── ${cat.label} ──\n\n`;
+    const by: Record<TypeKey, string[]> = { done: [], progress: [], blocked: [], note: [] };
+    ces.forEach((e) => by[e.type].push(e.text));
+    if (by.done.length) out += `Done\n${fmt(by.done)}\n\n`;
+    if (by.progress.length) out += `In progress\n${fmt(by.progress)}\n\n`;
+    if (by.blocked.length) out += `Blockers\n${fmt(by.blocked)}\n\n`;
+    if (by.note.length) out += `Notes\n${fmt(by.note)}\n\n`;
   }
   return out.trim();
 }
 
-export default function StandupTracker() {
-  const dark = useDark();
-  const [entries, setEntries] = useLocalStorage<Entry[]>("standup_app_v2", []);
-  const [text, setText] = useState("");
-  const [type, setType] = useState<TypeKey>("done");
-  const [addDate, setAddDate] = useState(todayStr);
-  const [showCustomDate, setShowCustomDate] = useState(false);
-  const [toast, setToast] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+// ─── Theme ────────────────────────────────────────────────────────────────────
 
-  const today_ = todayStr();
-  const yesterday_ = yesterdayStr();
-  const todayCounts = computeCounts(entries.filter((e) => e.date === today_));
+type ThemePref = "light" | "dark" | "system";
 
-  function add() {
-    const t = text.trim();
-    if (!t) {
+function useTheme(): [ThemePref, () => void] {
+  const systemDark = window.matchMedia("(prefers-color-scheme:dark)").matches;
+  const [pref, setPrefRaw] = useLocalStorage<ThemePref>("standup_theme", "system");
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("light", "dark");
+    if (pref !== "system") root.classList.add(pref);
+  }, [pref]);
+
+  // resolve to the actual active theme for icon/tooltip
+  const resolved: ThemePref = pref === "system" ? (systemDark ? "dark" : "light") : pref;
+
+  function toggle() {
+    setPrefRaw(resolved === "dark" ? "light" : "dark");
+  }
+
+  return [resolved, toggle] as const;
+}
+
+// ─── Timer ────────────────────────────────────────────────────────────────────
+
+interface TimerState {
+  running: boolean;
+  startedAt: number | null;
+  accumulated: number; // ms banked before current session
+}
+
+const TIMER_INIT: TimerState = { running: false, startedAt: null, accumulated: 0 };
+
+function formatTime(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(sec).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function useTimer() {
+  const [state, setState] = useLocalStorage<TimerState>("standup_timer_v1", TIMER_INIT);
+  const [display, setDisplay] = useState(() =>
+    state.running && state.startedAt !== null
+      ? state.accumulated + (Date.now() - state.startedAt)
+      : state.accumulated
+  );
+
+  useEffect(() => {
+    if (!state.running || state.startedAt === null) {
+      setDisplay(state.accumulated);
       return;
     }
-    setEntries([
-      ...entries,
-      {
-        type,
-        text: t,
-        time: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        date: addDate,
-        id: Date.now(),
-      },
-    ]);
-    setText("");
-    inputRef.current?.focus();
+    const tick = () =>
+      setDisplay(state.accumulated + (Date.now() - state.startedAt!));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [state]);
+
+  function start() {
+    setState((prev) => ({ ...prev, running: true, startedAt: Date.now() }));
   }
 
-  function changeType(id: number, newType: TypeKey) {
-    setEntries(entries.map((e) => (e.id === id ? { ...e, type: newType } : e)));
+  function stop() {
+    setState((prev) => ({
+      running: false,
+      startedAt: null,
+      accumulated: prev.accumulated + (prev.startedAt ? Date.now() - prev.startedAt : 0),
+    }));
   }
 
-  function changeDate(id: number, newDate: string) {
-    setEntries(entries.map((e) => (e.id === id ? { ...e, date: newDate } : e)));
+  function reset() {
+    setState(TIMER_INIT);
   }
 
-  function remove(id: number) {
-    setEntries(entries.filter((e) => e.id !== id));
-  }
+  return { display, running: state.running, start, stop, reset };
+}
 
-  function copyStandup() {
-    navigator.clipboard
-      .writeText(buildStandupText(entries))
-      .then(() => {
-        setToast(true);
-        setTimeout(() => setToast(false), TOAST_DURATION_MS);
-      })
-      .catch(() => {});
-  }
-
-  function clearAll() {
-    if (confirm("Clear all entries?")) {
-      setEntries([]);
-    }
-  }
-
-  const bg = dark ? "#0d0d0d" : "#fafaf8";
-  const cardBg = dark ? "#1a1a1a" : "#fff";
-  const surfaceBg = dark ? "#141414" : "#f5f5f0";
-  const border = dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)";
-  const textPrimary = dark ? "#e8e8e8" : "#1a1a1a";
-  const textSecondary = dark ? "rgba(255,255,255,0.5)" : "rgba(0,0,0,0.5)";
-  const textTertiary = dark ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.3)";
+function GlobalTimer() {
+  const { display, running, start, stop, reset } = useTimer();
 
   return (
     <div
-      style={{
-        minHeight: "100vh",
-        background: bg,
-        color: textPrimary,
-        fontFamily: "'DM Sans', 'Segoe UI', system-ui, sans-serif",
-        padding: "2.5rem 1rem",
-      }}
+      className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] px-4 py-3"
+      style={{ background: "var(--color-card)", marginBottom: 12 }}
     >
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500&display=swap');
-        *, *::before, *::after { box-sizing: border-box; margin: 0; }
-        .entry-row .rm-btn { opacity: 0; transition: opacity .15s; }
-        .entry-row:hover .rm-btn { opacity: 1; }
-        .entry-row:first-child { border-radius: 12px 12px 0 0; }
-        .entry-row:last-child { border-bottom: none !important; border-radius: 0 0 12px 12px; }
-        input::placeholder { color: ${textTertiary}; }
-        input[type="date"]::-webkit-calendar-picker-indicator {
-          filter: ${dark ? "invert(1) opacity(0.4)" : "opacity(0.4)"};
-          cursor: pointer;
-        }
-      `}</style>
+      <Timer size={14} strokeWidth={2} style={{ color: "var(--color-muted-foreground)", flexShrink: 0 }} />
 
-      <div style={{ maxWidth: 620, margin: "0 auto" }}>
-        <div style={{ marginBottom: "2rem" }}>
-          <h1 style={{ fontSize: 22, fontWeight: 500, marginBottom: 4 }}>
-            Standup tracker
-          </h1>
-          <p style={{ fontSize: 14, color: textSecondary }}>
-            {new Date().toLocaleDateString(undefined, {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-            })}
-          </p>
-        </div>
+      <span style={{ fontSize: 12, fontWeight: 500, color: "var(--color-muted-foreground)", whiteSpace: "nowrap" }}>
+        Time tracked
+      </span>
 
-        <div
+      <span
+        style={{
+          flex: 1,
+          fontFamily: "ui-monospace, monospace",
+          fontSize: 22,
+          fontWeight: 600,
+          letterSpacing: "0.04em",
+          textAlign: "right",
+          color: running ? "#10B981" : "var(--color-foreground)",
+          transition: "color 0.2s",
+        }}
+      >
+        {formatTime(display)}
+      </span>
+
+      <div className="flex items-center gap-1.5" style={{ marginLeft: 12 }}>
+        <button
+          onClick={running ? stop : start}
+          className="flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 h-8 text-[12px] font-medium cursor-pointer transition-colors hover:bg-[var(--color-muted)]"
           style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3,1fr)",
-            gap: 12,
-            marginBottom: "1.5rem",
+            background: running ? "#10B98118" : "var(--color-muted)",
+            color: running ? "#10B981" : "var(--color-foreground)",
+            fontFamily: "inherit",
           }}
         >
-          {(
-            [
-              ["Done", todayCounts.done],
-              ["In progress", todayCounts.progress],
-              ["Blockers", todayCounts.blocked],
-            ] as [string, number][]
-          ).map(([label, count]) => (
-            <div
-              key={label}
+          {running
+            ? <><Square size={10} strokeWidth={2.5} fill="currentColor" /> Stop</>
+            : <><Play size={10} strokeWidth={2.5} fill="currentColor" /> Start</>
+          }
+        </button>
+
+        {display > 0 && !running && (
+          <button
+            onClick={reset}
+            title="Reset timer"
+            className="flex items-center justify-center h-8 w-8 rounded-lg border border-[var(--color-border)] cursor-pointer transition-colors hover:bg-[var(--color-muted)]"
+            style={{ background: "transparent", color: "var(--color-muted-foreground)" }}
+          >
+            <RotateCcw size={12} strokeWidth={2} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── App ──────────────────────────────────────────────────────────────────────
+
+export default function StandupTracker() {
+  const [entries, setEntries] = useLocalStorage<Entry[]>("standup_app_v3", []);
+  const [toast, setToast] = useState<"copied" | null>(null);
+  const [theme, toggleTheme] = useTheme();
+
+  function addEntry(category: CategoryKey, text: string, type: TypeKey, date: string) {
+    setEntries((prev) => [
+      ...prev,
+      {
+        id: Date.now(), type, text,
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        date, category,
+      },
+    ]);
+  }
+
+  function changeType(id: number, newType: TypeKey) {
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, type: newType } : e)));
+  }
+  function changeDate(id: number, newDate: string) {
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, date: newDate } : e)));
+  }
+  function remove(id: number) {
+    setEntries((prev) => prev.filter((e) => e.id !== id));
+  }
+  function copyStandup() {
+    navigator.clipboard.writeText(buildStandupText(entries)).then(() => {
+      setToast("copied");
+      setTimeout(() => setToast(null), 2000);
+    }).catch(() => {});
+  }
+  function clearAll() {
+    if (confirm("Clear all entries?")) setEntries([]);
+  }
+
+  return (
+    <div
+      className="min-h-screen"
+      style={{ background: "var(--color-background)", fontFamily: "var(--font-sans)" }}
+    >
+      <div style={{ maxWidth: 680, margin: "0 auto", padding: "48px 24px" }}>
+
+        {/* ── Header ── */}
+        <div style={{ marginBottom: 32, display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
+          <div>
+            <h1
               style={{
-                background: surfaceBg,
-                borderRadius: 10,
-                padding: "1rem",
-                textAlign: "center",
+                fontSize: 20,
+                fontWeight: 600,
+                letterSpacing: "-0.3px",
+                color: "var(--color-foreground)",
+                marginBottom: 4,
               }}
             >
-              <div
-                style={{ fontSize: 13, color: textSecondary, marginBottom: 4 }}
-              >
-                {label}
-              </div>
-              <div style={{ fontSize: 24, fontWeight: 500 }}>{count}</div>
-            </div>
-          ))}
-        </div>
+              Standup tracker
+            </h1>
+            <p style={{ fontSize: 13, color: "var(--color-muted-foreground)" }}>
+              {new Date().toLocaleDateString(undefined, {
+                weekday: "long", month: "long", day: "numeric",
+              })}
+            </p>
+          </div>
 
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            marginBottom: "1.5rem",
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
-          <input
-            ref={inputRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                add();
-              }
-            }}
-            placeholder="What did you work on?"
-            style={{
-              flex: 1,
-              minWidth: 160,
-              height: 38,
-              padding: "0 12px",
-              fontSize: 14,
-              background: cardBg,
-              color: textPrimary,
-              border: `0.5px solid ${border}`,
-              borderRadius: 8,
-              outline: "none",
-              fontFamily: "inherit",
-            }}
-          />
-          <select
-            value={
-              addDate === today_
-                ? "today"
-                : addDate === yesterday_
-                  ? "yesterday"
-                  : "custom"
-            }
-            onChange={(e) => {
-              if (e.target.value === "today") {
-                setAddDate(today_);
-                setShowCustomDate(false);
-              } else if (e.target.value === "yesterday") {
-                setAddDate(yesterday_);
-                setShowCustomDate(false);
-              } else {
-                setShowCustomDate(true);
-              }
-            }}
-            style={{
-              height: 38,
-              padding: "0 10px",
-              fontSize: 13,
-              background: cardBg,
-              color: textPrimary,
-              border: `0.5px solid ${border}`,
-              borderRadius: 8,
-              fontFamily: "inherit",
-              cursor: "pointer",
-            }}
-          >
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="custom">Pick date…</option>
-          </select>
-          {showCustomDate && (
-            <input
-              type="date"
-              value={
-                addDate === today_ || addDate === yesterday_ ? today_ : addDate
-              }
-              max={today_}
-              onChange={(e) => {
-                if (e.target.value) setAddDate(e.target.value);
-              }}
-              style={{
-                height: 38,
-                padding: "0 10px",
-                fontSize: 13,
-                background: cardBg,
-                color: textPrimary,
-                border: `0.5px solid ${border}`,
-                borderRadius: 8,
-                fontFamily: "inherit",
-                cursor: "pointer",
-              }}
-            />
-          )}
-          <select
-            value={type}
-            onChange={(e) => setType(e.target.value as TypeKey)}
-            style={{
-              height: 38,
-              padding: "0 12px",
-              fontSize: 13,
-              background: cardBg,
-              color: textPrimary,
-              border: `0.5px solid ${border}`,
-              borderRadius: 8,
-              fontFamily: "inherit",
-              cursor: "pointer",
-            }}
-          >
-            <option value="done">Done</option>
-            <option value="progress">In progress</option>
-            <option value="blocked">Blocked</option>
-            <option value="note">Note</option>
-          </select>
           <button
-            onClick={add}
-            style={{
-              height: 38,
-              padding: "0 16px",
-              fontSize: 14,
-              background: "transparent",
-              color: textPrimary,
-              border: subtleBorder(dark),
-              borderRadius: 8,
-              cursor: "pointer",
-              fontFamily: "inherit",
-              fontWeight: 500,
-            }}
+            onClick={toggleTheme}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className="flex items-center justify-center h-8 w-8 rounded-lg border border-[var(--color-border)] cursor-pointer transition-colors hover:bg-[var(--color-muted)]"
+            style={{ background: "var(--color-card)", color: "var(--color-muted-foreground)" }}
           >
-            Add
+            {theme === "dark" ? <Sun size={14} strokeWidth={2} /> : <Moon size={14} strokeWidth={2} />}
           </button>
         </div>
 
-        {entries.length === 0 ? (
-          <div
-            style={{
-              padding: "3rem 0",
-              textAlign: "center",
-              fontSize: 14,
-              color: textTertiary,
-            }}
-          >
-            No entries yet — log your first task above
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {Object.keys(groupByDate(entries))
-              .sort((a, b) => b.localeCompare(a))
-              .map((date) => {
-                const group = groupByDate(entries)[date];
-                return (
-                  <div key={date}>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
-                        marginBottom: 8,
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 600,
-                          letterSpacing: "0.03em",
-                          color:
-                            date === today_
-                              ? dark
-                                ? "#e8e8e8"
-                                : "#1a1a1a"
-                              : date === yesterday_
-                                ? dark
-                                  ? "#FAC775"
-                                  : "#92400E"
-                                : textSecondary,
-                        }}
-                      >
-                        {dateLabel(date)}
-                      </span>
-                      <span style={{ fontSize: 11, color: textTertiary }}>
-                        {date}
-                      </span>
-                      <div
-                        style={{ flex: 1, height: "0.5px", background: border }}
-                      />
-                      <span style={{ fontSize: 11, color: textTertiary }}>
-                        {group.length} {group.length === 1 ? "item" : "items"}
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        background: cardBg,
-                        border: `0.5px solid ${border}`,
-                        borderRadius: 12,
-                      }}
-                    >
-                      {group.map((e) => (
-                        <EntryRow
-                          key={e.id}
-                          entry={e}
-                          onChangeType={(t) => changeType(e.id, t)}
-                          onChangeDate={(d) => changeDate(e.id, d)}
-                          onRemove={() => remove(e.id)}
-                          dark={dark}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        )}
+        {/* ── Timer ── */}
+        <GlobalTimer />
 
-        <div style={{ display: "flex", gap: 8, marginTop: "1.5rem" }}>
+        {/* ── Category cards ── */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {CATEGORIES.map((cat) => (
+            <CategoryCard
+              key={cat.key}
+              cat={cat}
+              entries={entries.filter((e) => e.category === cat.key)}
+              onChangeType={changeType}
+              onChangeDate={changeDate}
+              onRemove={remove}
+              onAdd={(text, type, date) => addEntry(cat.key, text, type, date)}
+            />
+          ))}
+        </div>
+
+        {/* ── Footer ── */}
+        <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
           <button
             onClick={copyStandup}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-border)] h-9 px-4 text-[13px] font-medium cursor-pointer transition-colors hover:bg-[var(--color-muted)]"
             style={{
-              flex: 1,
-              height: 38,
-              fontSize: 14,
-              background: "transparent",
-              color: textPrimary,
-              border: subtleBorder(dark),
-              borderRadius: 8,
-              cursor: "pointer",
+              background: "var(--color-card)",
+              color: "var(--color-foreground)",
               fontFamily: "inherit",
             }}
           >
+            <Copy size={13} strokeWidth={2} />
             Copy standup summary
           </button>
           <button
             onClick={clearAll}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--color-border)] h-9 px-4 text-[13px] cursor-pointer transition-colors hover:bg-[var(--color-muted)]"
             style={{
-              height: 38,
-              padding: "0 16px",
-              fontSize: 14,
               background: "transparent",
-              color: textSecondary,
-              border: `0.5px solid ${border}`,
-              borderRadius: 8,
-              cursor: "pointer",
+              color: "var(--color-muted-foreground)",
               fontFamily: "inherit",
             }}
           >
+            <Trash2 size={13} strokeWidth={1.8} />
             Clear
           </button>
         </div>
 
-        {toast && (
-          <div
-            style={{
-              marginTop: 8,
-              fontSize: 13,
-              color: "#0F6E56",
-              textAlign: "center",
-            }}
+        {toast === "copied" && (
+          <p
+            className="text-center text-[12px] font-medium mt-2"
+            style={{ color: "var(--color-status-done-text)" }}
           >
             Copied to clipboard
-          </div>
+          </p>
         )}
       </div>
     </div>
