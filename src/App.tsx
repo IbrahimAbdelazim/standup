@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Sun,
   Moon,
+  AlignLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +75,7 @@ interface Entry {
   time: string;
   date: string;
   category: CategoryKey;
+  details?: string;
 }
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
@@ -214,50 +216,91 @@ function DateBadge({ date, onChangeDate }: { date: string; onChangeDate: (d: str
 
 // ─── EntryRow ─────────────────────────────────────────────────────────────────
 
-function EntryRow({ entry, onChangeType, onChangeDate, onRemove }: {
+function EntryRow({ entry, onChangeType, onChangeDate, onRemove, onChangeDetails }: {
   entry: Entry;
   onChangeType: (t: TypeKey) => void;
   onChangeDate: (d: string) => void;
   onRemove: () => void;
+  onChangeDetails: (details: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(() => !!(entry.details?.trim()));
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  function autoResize() {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + "px";
+  }
+
+  useEffect(() => {
+    if (detailsOpen) setTimeout(autoResize, 0);
+  }, [detailsOpen]);
+
+  const hasDetails = !!(entry.details?.trim());
+
   return (
-    <div className="entry-row group flex items-center gap-2.5 px-4 py-2.5 border-b border-[var(--color-border)] last:border-b-0">
-      <div className="relative shrink-0">
-        <StatusPill type={entry.type} onClick={() => setMenuOpen(!menuOpen)} />
-        {menuOpen && (
-          <StatusMenu
-            current={entry.type}
-            onChange={(t) => { onChangeType(t); setMenuOpen(false); }}
-            onClose={() => setMenuOpen(false)}
-          />
-        )}
-      </div>
+    <div className="entry-row group border-b border-[var(--color-border)] last:border-b-0">
+      <div className="flex items-center gap-2.5 px-4 py-2.5">
+        <div className="relative shrink-0">
+          <StatusPill type={entry.type} onClick={() => setMenuOpen(!menuOpen)} />
+          {menuOpen && (
+            <StatusMenu
+              current={entry.type}
+              onChange={(t) => { onChangeType(t); setMenuOpen(false); }}
+              onClose={() => setMenuOpen(false)}
+            />
+          )}
+        </div>
 
-      <span
-        className="flex-1 text-[13px] leading-snug"
-        style={{ color: "var(--color-foreground)" }}
-      >
-        {entry.text}
-      </span>
-
-      <div className="flex items-center gap-2 shrink-0">
-        <DateBadge date={entry.date} onChangeDate={onChangeDate} />
         <span
-          className="text-[11px] tabular-nums w-10 text-right"
-          style={{ color: "var(--color-muted-foreground)" }}
+          className="flex-1 text-[13px] leading-snug"
+          style={{ color: "var(--color-foreground)" }}
         >
-          {entry.time}
+          {entry.text}
         </span>
-        <button
-          className="rm-btn flex items-center justify-center rounded-md p-1 border-none bg-transparent cursor-pointer transition-colors"
-          style={{ color: "var(--color-muted-foreground)" }}
-          onClick={onRemove}
-          title="Remove"
-        >
-          <X size={12} strokeWidth={1.5} />
-        </button>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <DateBadge date={entry.date} onChangeDate={onChangeDate} />
+          <span
+            className="text-[11px] tabular-nums w-10 text-right"
+            style={{ color: "var(--color-muted-foreground)" }}
+          >
+            {entry.time}
+          </span>
+          <button
+            onClick={() => setDetailsOpen(!detailsOpen)}
+            className="flex items-center justify-center rounded-md p-1 border-none bg-transparent cursor-pointer transition-colors"
+            style={{ color: hasDetails || detailsOpen ? "var(--color-foreground)" : "var(--color-muted-foreground)" }}
+            title={detailsOpen ? "Hide details" : "Add details"}
+          >
+            <AlignLeft size={12} strokeWidth={1.5} />
+          </button>
+          <button
+            className="rm-btn flex items-center justify-center rounded-md p-1 border-none bg-transparent cursor-pointer transition-colors"
+            style={{ color: "var(--color-muted-foreground)" }}
+            onClick={onRemove}
+            title="Remove"
+          >
+            <X size={12} strokeWidth={1.5} />
+          </button>
+        </div>
       </div>
+
+      {detailsOpen && (
+        <div className="px-4 pb-3">
+          <textarea
+            ref={textareaRef}
+            value={entry.details || ""}
+            onChange={(e) => { onChangeDetails(e.target.value); autoResize(); }}
+            placeholder="Add details, links, or notes…"
+            rows={2}
+            className="w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] px-2.5 py-2 text-[12px] text-[var(--color-foreground)] outline-none font-[inherit] focus:ring-1 focus:ring-[var(--color-border)] placeholder:text-[var(--color-muted-foreground)]"
+            style={{ minHeight: 52, lineHeight: "1.5" }}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -266,99 +309,146 @@ function EntryRow({ entry, onChangeType, onChangeDate, onRemove }: {
 
 function AddTaskRow({ catLabel, onAdd }: {
   catLabel: string;
-  onAdd: (text: string, type: TypeKey, date: string) => void;
+  onAdd: (text: string, type: TypeKey, date: string, details: string) => void;
 }) {
   const [text, setText] = useState("");
   const [type, setType] = useState<TypeKey>("done");
   const [addDate, setAddDate] = useState(todayStr);
   const [showCustomDate, setShowCustomDate] = useState(false);
+  const [details, setDetails] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const today_ = todayStr(), yesterday_ = yesterdayStr();
+
+  function autoResize() {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + "px";
+  }
+
+  useEffect(() => {
+    if (detailsOpen) setTimeout(autoResize, 0);
+  }, [detailsOpen]);
 
   function add() {
     const t = text.trim();
     if (!t) return;
-    onAdd(t, type, addDate);
+    onAdd(t, type, addDate, details);
     setText("");
+    setDetails("");
+    setDetailsOpen(false);
     inputRef.current?.focus();
   }
 
   return (
     <div
-      className="flex items-center gap-2 px-4 py-2.5 border-t border-dashed border-[var(--color-border)]"
+      className="border-t border-dashed border-[var(--color-border)]"
       style={{ background: "var(--color-muted)" }}
     >
-      <Plus size={12} strokeWidth={2.5} className="shrink-0" style={{ color: "var(--color-muted-foreground)" }} />
+      <div className="flex items-center gap-2 px-4 py-2.5">
+        <Plus size={12} strokeWidth={2.5} className="shrink-0" style={{ color: "var(--color-muted-foreground)" }} />
 
-      <input
-        ref={inputRef}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") add(); }}
-        placeholder={`Add task…`}
-        className={cn(FIELD, "flex-1 min-w-0")}
-        aria-label={`Add task to ${catLabel}`}
-      />
-
-      <select
-        value={addDate === today_ ? "today" : addDate === yesterday_ ? "yesterday" : "custom"}
-        onChange={(e) => {
-          if (e.target.value === "today") { setAddDate(today_); setShowCustomDate(false); }
-          else if (e.target.value === "yesterday") { setAddDate(yesterday_); setShowCustomDate(false); }
-          else setShowCustomDate(true);
-        }}
-        className={cn(FIELD, "w-[104px] shrink-0 cursor-pointer")}
-      >
-        <option value="today">Today</option>
-        <option value="yesterday">Yesterday</option>
-        <option value="custom">Pick date…</option>
-      </select>
-
-      {showCustomDate && (
         <input
-          type="date"
-          value={addDate === today_ || addDate === yesterday_ ? today_ : addDate}
-          max={today_}
-          onChange={(e) => { if (e.target.value) setAddDate(e.target.value); }}
-          className={cn(FIELD, "w-[130px] shrink-0 cursor-pointer")}
+          ref={inputRef}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") add(); }}
+          placeholder={`Add task…`}
+          className={cn(FIELD, "flex-1 min-w-0")}
+          aria-label={`Add task to ${catLabel}`}
         />
+
+        <select
+          value={addDate === today_ ? "today" : addDate === yesterday_ ? "yesterday" : "custom"}
+          onChange={(e) => {
+            if (e.target.value === "today") { setAddDate(today_); setShowCustomDate(false); }
+            else if (e.target.value === "yesterday") { setAddDate(yesterday_); setShowCustomDate(false); }
+            else setShowCustomDate(true);
+          }}
+          className={cn(FIELD, "w-[104px] shrink-0 cursor-pointer")}
+        >
+          <option value="today">Today</option>
+          <option value="yesterday">Yesterday</option>
+          <option value="custom">Pick date…</option>
+        </select>
+
+        {showCustomDate && (
+          <input
+            type="date"
+            value={addDate === today_ || addDate === yesterday_ ? today_ : addDate}
+            max={today_}
+            onChange={(e) => { if (e.target.value) setAddDate(e.target.value); }}
+            className={cn(FIELD, "w-[130px] shrink-0 cursor-pointer")}
+          />
+        )}
+
+        <select
+          value={type}
+          onChange={(e) => setType(e.target.value as TypeKey)}
+          className={cn(FIELD, "w-[110px] shrink-0 cursor-pointer")}
+        >
+          <option value="done">Done</option>
+          <option value="progress">In progress</option>
+          <option value="blocked">Blocked</option>
+          <option value="note">Note</option>
+        </select>
+
+        <button
+          onClick={() => setDetailsOpen(!detailsOpen)}
+          className="flex items-center justify-center h-8 w-8 rounded-lg border border-[var(--color-border)] cursor-pointer transition-colors shrink-0"
+          style={{
+            background: detailsOpen || details ? "var(--color-card)" : "transparent",
+            color: detailsOpen || details ? "var(--color-foreground)" : "var(--color-muted-foreground)",
+            borderColor: detailsOpen || details ? "var(--color-border)" : "transparent",
+          }}
+          title={detailsOpen ? "Hide details" : "Add details"}
+        >
+          <AlignLeft size={12} strokeWidth={1.5} />
+        </button>
+
+        <button
+          onClick={add}
+          className="h-8 rounded-lg px-3.5 text-[12px] font-medium cursor-pointer border border-[var(--color-border)] transition-colors shrink-0"
+          style={{
+            background: "var(--color-card)",
+            color: "var(--color-foreground)",
+            fontFamily: "inherit",
+          }}
+        >
+          Add
+        </button>
+      </div>
+
+      {detailsOpen && (
+        <div className="px-4 pb-3">
+          <textarea
+            ref={textareaRef}
+            value={details}
+            onChange={(e) => { setDetails(e.target.value); autoResize(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) add(); }}
+            placeholder="Add details, links, or notes…"
+            rows={2}
+            className="w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] px-2.5 py-2 text-[12px] text-[var(--color-foreground)] outline-none font-[inherit] focus:ring-1 focus:ring-[var(--color-border)] placeholder:text-[var(--color-muted-foreground)]"
+            style={{ minHeight: 52, lineHeight: "1.5" }}
+          />
+        </div>
       )}
-
-      <select
-        value={type}
-        onChange={(e) => setType(e.target.value as TypeKey)}
-        className={cn(FIELD, "w-[110px] shrink-0 cursor-pointer")}
-      >
-        <option value="done">Done</option>
-        <option value="progress">In progress</option>
-        <option value="blocked">Blocked</option>
-        <option value="note">Note</option>
-      </select>
-
-      <button
-        onClick={add}
-        className="h-8 rounded-lg px-3.5 text-[12px] font-medium cursor-pointer border border-[var(--color-border)] transition-colors shrink-0"
-        style={{
-          background: "var(--color-card)",
-          color: "var(--color-foreground)",
-          fontFamily: "inherit",
-        }}
-      >
-        Add
-      </button>
     </div>
   );
 }
 
 // ─── CategoryCard ─────────────────────────────────────────────────────────────
 
-function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAdd }: {
+function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAdd, onChangeDetails }: {
   cat: typeof CATEGORIES[number];
   entries: Entry[];
   onChangeType: (id: number, t: TypeKey) => void;
   onChangeDate: (id: number, d: string) => void;
   onRemove: (id: number) => void;
-  onAdd: (text: string, type: TypeKey, date: string) => void;
+  onAdd: (text: string, type: TypeKey, date: string, details: string) => void;
+  onChangeDetails: (id: number, details: string) => void;
 }) {
   return (
     <div
@@ -412,6 +502,7 @@ function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAd
               onChangeType={(t) => onChangeType(e.id, t)}
               onChangeDate={(d) => onChangeDate(e.id, d)}
               onRemove={() => onRemove(e.id)}
+              onChangeDetails={(details) => onChangeDetails(e.id, details)}
             />
           ))}
         </div>
@@ -426,14 +517,15 @@ function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAd
 // ─── Standup text ─────────────────────────────────────────────────────────────
 
 function buildStandupText(entries: Entry[]) {
-  const fmt = (lines: string[]) => lines.map((t) => "  - " + t).join("\n");
+  const fmt = (items: Entry[]) =>
+    items.map((e) => "  - " + e.text + (e.details?.trim() ? "\n    " + e.details.trim() : "")).join("\n");
   let out = "";
   for (const cat of CATEGORIES) {
     const ces = entries.filter((e) => e.category === cat.key);
     if (!ces.length) continue;
     out += `── ${cat.label} ──\n\n`;
-    const by: Record<TypeKey, string[]> = { done: [], progress: [], blocked: [], note: [] };
-    ces.forEach((e) => by[e.type].push(e.text));
+    const by: Record<TypeKey, Entry[]> = { done: [], progress: [], blocked: [], note: [] };
+    ces.forEach((e) => by[e.type].push(e));
     if (by.done.length) out += `Done\n${fmt(by.done)}\n\n`;
     if (by.progress.length) out += `In progress\n${fmt(by.progress)}\n\n`;
     if (by.blocked.length) out += `Blockers\n${fmt(by.blocked)}\n\n`;
@@ -592,13 +684,14 @@ export default function StandupTracker() {
   const [toast, setToast] = useState<"copied" | null>(null);
   const [theme, toggleTheme] = useTheme();
 
-  function addEntry(category: CategoryKey, text: string, type: TypeKey, date: string) {
+  function addEntry(category: CategoryKey, text: string, type: TypeKey, date: string, details: string) {
     setEntries((prev) => [
       ...prev,
       {
         id: Date.now(), type, text,
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         date, category,
+        details: details.trim() || undefined,
       },
     ]);
   }
@@ -608,6 +701,9 @@ export default function StandupTracker() {
   }
   function changeDate(id: number, newDate: string) {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, date: newDate } : e)));
+  }
+  function changeDetails(id: number, details: string) {
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, details } : e)));
   }
   function remove(id: number) {
     setEntries((prev) => prev.filter((e) => e.id !== id));
@@ -673,7 +769,8 @@ export default function StandupTracker() {
               onChangeType={changeType}
               onChangeDate={changeDate}
               onRemove={remove}
-              onAdd={(text, type, date) => addEntry(cat.key, text, type, date)}
+              onAdd={(text, type, date, details) => addEntry(cat.key, text, type, date, details)}
+              onChangeDetails={changeDetails}
             />
           ))}
         </div>
