@@ -216,12 +216,14 @@ function DateBadge({ date, onChangeDate }: { date: string; onChangeDate: (d: str
 
 // ─── EntryRow ─────────────────────────────────────────────────────────────────
 
-function EntryRow({ entry, onChangeType, onChangeDate, onRemove, onChangeDetails }: {
+function EntryRow({ entry, onChangeType, onChangeDate, onRemove, onChangeDetails, isActive, onSetActive }: {
   entry: Entry;
   onChangeType: (t: TypeKey) => void;
   onChangeDate: (d: string) => void;
   onRemove: () => void;
   onChangeDetails: (details: string) => void;
+  isActive: boolean;
+  onSetActive: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(() => !!(entry.details?.trim()));
@@ -241,8 +243,32 @@ function EntryRow({ entry, onChangeType, onChangeDate, onRemove, onChangeDetails
   const hasDetails = !!(entry.details?.trim());
 
   return (
-    <div className="entry-row group border-b border-[var(--color-border)] last:border-b-0">
+    <div
+      className="entry-row group border-b border-[var(--color-border)] last:border-b-0 transition-colors"
+      style={isActive
+        ? { borderLeft: "3px solid #10B981", background: "linear-gradient(to right, #10B9810e 0%, transparent 70%)" }
+        : { borderLeft: "3px solid transparent" }
+      }
+    >
       <div className="flex items-center gap-2.5 px-4 py-2.5">
+        <button
+          onClick={onSetActive}
+          title={isActive ? "Unmark current task" : "Mark as current task"}
+          className="shrink-0 border-none bg-transparent cursor-pointer p-0 flex items-center justify-center"
+          style={{ width: 14, height: 14 }}
+        >
+          {isActive ? (
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-50" style={{ background: "#10B981" }} />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full" style={{ background: "#10B981" }} />
+            </span>
+          ) : (
+            <span
+              className="h-2.5 w-2.5 rounded-full border border-[#10B981] opacity-0 group-hover:opacity-30 hover:!opacity-60 transition-opacity"
+            />
+          )}
+        </button>
+
         <div className="relative shrink-0">
           <StatusPill type={entry.type} onClick={() => setMenuOpen(!menuOpen)} />
           {menuOpen && (
@@ -260,6 +286,15 @@ function EntryRow({ entry, onChangeType, onChangeDate, onRemove, onChangeDetails
         >
           {entry.text}
         </span>
+
+        {isActive && (
+          <span
+            className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase"
+            style={{ background: "#10B98120", color: "#10B981", letterSpacing: "0.06em" }}
+          >
+            Now
+          </span>
+        )}
 
         <div className="flex items-center gap-2 shrink-0">
           <DateBadge date={entry.date} onChangeDate={onChangeDate} />
@@ -441,7 +476,7 @@ function AddTaskRow({ catLabel, onAdd }: {
 
 // ─── CategoryCard ─────────────────────────────────────────────────────────────
 
-function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAdd, onChangeDetails }: {
+function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAdd, onChangeDetails, activeTaskId, onSetActive }: {
   cat: typeof CATEGORIES[number];
   entries: Entry[];
   onChangeType: (id: number, t: TypeKey) => void;
@@ -449,6 +484,8 @@ function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAd
   onRemove: (id: number) => void;
   onAdd: (text: string, type: TypeKey, date: string, details: string) => void;
   onChangeDetails: (id: number, details: string) => void;
+  activeTaskId: number | null;
+  onSetActive: (id: number | null) => void;
 }) {
   return (
     <div
@@ -503,6 +540,8 @@ function CategoryCard({ cat, entries, onChangeType, onChangeDate, onRemove, onAd
               onChangeDate={(d) => onChangeDate(e.id, d)}
               onRemove={() => onRemove(e.id)}
               onChangeDetails={(details) => onChangeDetails(e.id, details)}
+              isActive={activeTaskId === e.id}
+              onSetActive={() => onSetActive(activeTaskId === e.id ? null : e.id)}
             />
           ))}
         </div>
@@ -681,6 +720,7 @@ function GlobalTimer() {
 
 export default function StandupTracker() {
   const [entries, setEntries] = useLocalStorage<Entry[]>("standup_app_v3", []);
+  const [activeTaskId, setActiveTaskId] = useLocalStorage<number | null>("standup_active_task", null);
   const [toast, setToast] = useState<"copied" | null>(null);
   const [theme, toggleTheme] = useTheme();
 
@@ -707,6 +747,7 @@ export default function StandupTracker() {
   }
   function remove(id: number) {
     setEntries((prev) => prev.filter((e) => e.id !== id));
+    setActiveTaskId((prev) => (prev === id ? null : prev));
   }
   function copyStandup() {
     navigator.clipboard.writeText(buildStandupText(entries)).then(() => {
@@ -771,6 +812,8 @@ export default function StandupTracker() {
               onRemove={remove}
               onAdd={(text, type, date, details) => addEntry(cat.key, text, type, date, details)}
               onChangeDetails={changeDetails}
+              activeTaskId={activeTaskId}
+              onSetActive={setActiveTaskId}
             />
           ))}
         </div>
